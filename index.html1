@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>حانوتي</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;max-width:700px;margin:auto;padding:10px;background:#f5f5f5;color:#222}
+#top{position:sticky;top:0;z-index:2;background:#0f6e56;color:#fff;padding:12px;border-radius:12px;text-align:center}
+#tot{font-size:32px;font-weight:bold}
+#g{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px;margin:12px 0}
+button{min-height:48px;font-size:16px;border:1px solid #bbb;border-radius:10px;background:#fff;color:#222}
+#g button{padding:8px 4px;font-size:14px}
+#g img{width:72px;height:72px;object-fit:cover;border-radius:8px}
+.em{display:block;font-size:46px;height:72px;line-height:72px}
+#g b,#g small{display:block}
+.edit #g button{border:2px dashed #d85a30}
+.r{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #ddd}
+.r span:first-child{flex:1}
+input,select{width:100%;padding:12px;font-size:16px;margin:4px 0 10px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#222}
+.w{width:100%;margin:6px 0}
+.ok{background:#0f6e56;color:#fff}
+.err{color:#a32d2d;min-height:22px}
+.q{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+dialog{width:92%;max-width:400px;border:0;border-radius:14px;padding:16px;color:#222;background:#fff}
+#ks{font-size:20px;font-weight:bold;min-height:28px}
+</style>
+</head>
+<body>
+<div id="top"><div id="last">اضغط على منتج</div><div id="tot">0.00 درهم</div></div>
+<div id="g"></div>
+<div id="c"></div>
+<button class="w ok" id="clr">زبون جديد</button>
+<button class="w" id="em">تعديل الأثمنة والصور</button>
+
+<div id="form">
+<h3>إضافة منتج أو تغييره</h3>
+<label for="n">اسم المنتج</label><input id="n">
+<label for="p">الثمن بالدرهم</label><input id="p" inputmode="decimal">
+<label for="u">يباع بـ</label>
+<select id="u"><option>حبة</option><option>كلغ</option><option>لتر</option></select>
+<label for="ph">صورة (اختياري)</label><input id="ph" type="file" accept="image/*">
+<div class="err" id="e" aria-live="polite"></div>
+<button class="w ok" id="s">حفظ</button>
+<button class="w" id="d">حذف المنتج</button>
+</div>
+
+<h3>نسخة احتياطية</h3>
+<button class="w" id="bk">تحميل نسخة</button>
+<label for="rs">استرجاع نسخة</label><input id="rs" type="file" accept=".json,application/json">
+
+<dialog id="k">
+<h3 id="kt"></h3>
+<label for="kg" id="kl"></label><input id="kg" inputmode="decimal">
+<div class="q" id="q"></div>
+<label for="dh">أو المبلغ بالدرهم</label><input id="dh" inputmode="decimal">
+<div id="ks"></div>
+<div class="err" id="ke" aria-live="polite"></div>
+<button class="w ok" id="ka">إضافة</button>
+<button class="w" id="kx">إلغاء</button>
+</dialog>
+
+<script>
+const $ = i => document.getElementById(i);
+const f = x => (x / 100).toFixed(2);
+const num = i => parseFloat($(i).value.replace(',', '.'));
+const kq = q => Number(q.toFixed(3));
+const START = [
+['دقيق القمح',450,'كلغ','🌾'],['سميدة رقيقة',1417,'كلغ','🌾'],['سكر',600,'كلغ','🍚'],
+['أرز',2167,'كلغ','🍚'],['عدس',2276,'كلغ','🥣'],['حمص',1856,'كلغ','🥣'],
+['زيت الزيتون',6675,'لتر','🫒'],['زيت المائدة 1 ل',1944,'حبة','🌻'],['قالب السكر',1283,'حبة','🧊'],
+['خبز',120,'حبة','🍞'],['بيضة',154,'حبة','🥚'],['زبدة 250 غ',3576,'حبة','🧈'],
+['ياغورت 4 حبات',790,'حبة','🥛'],['ركن 5 دراهم',500,'حبة','🛍️']
+].map(([n, v, u, e]) => ({ n, v, u, e, f: '' }));
+
+const valid = a => Array.isArray(a) && a.every(p => p && typeof p.n === 'string' && p.v > 0 && typeof p.u === 'string');
+let P = START, C = [], cur = null, amt = null, edit = false;
+try { const x = JSON.parse(localStorage.getItem('hanout2')); if (valid(x)) P = x; } catch (e) {}
+
+function store(list) {
+  try { localStorage.setItem('hanout2', JSON.stringify(list)); return true; }
+  catch (e) { $('e').textContent = 'لم يتم الحفظ: ذاكرة التطبيق ممتلئة أو غير متاحة'; return false; }
+}
+function el(t, x, c) { const e = document.createElement(t); e.textContent = x || ''; if (c) e.className = c; return e; }
+
+function cart() {
+  let t = 0;
+  $('c').replaceChildren();
+  C.forEach((l, i) => {
+    t += l.t;
+    const r = el('div', '', 'r'), x = el('button', 'حذف');
+    x.onclick = () => { C.splice(i, 1); cart(); };
+    r.append(el('span', l.n), el('span', kq(l.q) + ' ' + l.u), el('b', f(l.t)), x);
+    $('c').append(r);
+  });
+  $('tot').textContent = f(t) + ' درهم';
+}
+function add(p, q, t) {
+  const x = C.find(l => l.n === p.n && l.v === p.v && l.u === p.u);
+  if (x) { x.q += q; x.t += t; } else C.push({ n: p.n, v: p.v, u: p.u, q, t });
+  $('last').textContent = p.n + ': ' + f(t) + ' درهم';
+  cart();
+}
+function fill(p) {
+  $('n').value = p.n; $('p').value = f(p.v); $('u').value = p.u; $('ph').value = '';
+  $('e').textContent = '';
+  $('form').scrollIntoView({ behavior: 'smooth' });
+}
+function grid() {
+  $('g').replaceChildren();
+  P.forEach(p => {
+    const b = el('button');
+    if (p.f) { const m = el('img'); m.src = p.f; m.alt = ''; b.append(m); }
+    else b.append(el('span', p.e || '🛒', 'em'));
+    b.append(el('b', p.n), el('small', f(p.v) + ' درهم / ' + p.u));
+    b.onclick = () => edit ? fill(p) : p.u === 'حبة' ? add(p, 1, p.v) : openK(p);
+    $('g').append(b);
+  });
+}
+function show() {
+  $('ke').textContent = '';
+  $('ks').textContent = amt ? kq(amt.q) + ' ' + cur.u + ' = ' + f(amt.t) + ' درهم' : '';
+}
+function byQ() {
+  const q = num('kg'), t = Math.round(q * cur.v);
+  $('dh').value = ''; amt = t > 0 ? { q, t } : null; show();
+}
+function byD() {
+  const t = Math.round(num('dh') * 100);
+  $('kg').value = ''; amt = t > 0 ? { q: t / cur.v, t } : null; show();
+}
+function openK(p) {
+  cur = p; amt = null;
+  $('kg').value = $('dh').value = '';
+  $('kt').textContent = p.n + ': ' + f(p.v) + ' درهم / ' + p.u;
+  $('kl').textContent = 'الكمية بـ ' + p.u;
+  $('last').textContent = $('kt').textContent;
+  show(); $('k').showModal();
+}
+[0.25, 0.5, 1, 2].forEach(v => {
+  const b = el('button', String(v));
+  b.onclick = () => { $('kg').value = v; byQ(); };
+  $('q').append(b);
+});
+$('kg').oninput = byQ;
+$('dh').oninput = byD;
+$('kx').onclick = () => $('k').close();
+$('ka').onclick = () => {
+  if (!amt) { $('ke').textContent = 'أدخل الكمية أو المبلغ أولا'; return; }
+  add(cur, amt.q, amt.t); $('k').close();
+};
+$('clr').onclick = () => { C = []; $('last').textContent = 'اضغط على منتج'; cart(); };
+$('em').onclick = () => {
+  edit = !edit;
+  document.body.classList.toggle('edit', edit);
+  $('em').textContent = edit ? 'رجوع إلى البيع' : 'تعديل الأثمنة والصور';
+};
+function photo(file) {
+  return new Promise((ok, no) => {
+    const m = new Image(), url = URL.createObjectURL(file);
+    m.onload = () => {
+      const c = document.createElement('canvas'), z = Math.min(m.width, m.height);
+      c.width = c.height = 200;
+      c.getContext('2d').drawImage(m, (m.width - z) / 2, (m.height - z) / 2, z, z, 0, 0, 200, 200);
+      URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.7));
+    };
+    m.onerror = () => { URL.revokeObjectURL(url); no(); };
+    m.src = url;
+  });
+}
+$('s').onclick = async () => {
+  const n = $('n').value.trim(), v = Math.round(num('p') * 100), u = $('u').value, file = $('ph').files[0];
+  $('e').textContent = '';
+  if (!n || !(v > 0)) { $('e').textContent = 'اكتب اسم المنتج وثمنا صحيحا'; return; }
+  let img = '';
+  if (file) {
+    try { img = await photo(file); }
+    catch (x) { $('e').textContent = 'تعذر فتح هذه الصورة، اختر صورة أخرى'; return; }
+  }
+  const old = P.find(p => p.n === n);
+  const np = { n, v, u, e: old ? old.e : '🛒', f: img || (old ? old.f : '') };
+  const list = old ? P.map(p => p === old ? np : p) : [...P, np];
+  if (!store(list)) return;
+  P = list;
+  $('n').value = $('p').value = $('ph').value = '';
+  grid();
+  $('last').textContent = 'تم حفظ ' + n;
+};
+$('d').onclick = () => {
+  const n = $('n').value.trim();
+  if (!P.some(p => p.n === n)) { $('e').textContent = 'هذا المنتج غير موجود'; return; }
+  if (!confirm('حذف ' + n + '؟')) return;
+  const list = P.filter(p => p.n !== n);
+  if (!store(list)) return;
+  P = list; $('n').value = $('p').value = ''; grid();
+};
+$('bk').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(P)], { type: 'application/json' }));
+  a.download = 'hanout.json';
+  a.click();
+};
+$('rs').onchange = async () => {
+  const file = $('rs').files[0];
+  if (!file) return;
+  try {
+    const x = JSON.parse(await file.text());
+    if (!valid(x)) throw 0;
+    if (confirm('سيتم تعويض اللائحة الحالية. متابعة؟') && store(x)) { P = x; grid(); }
+  } catch (e) { alert('هذا الملف غير صالح'); }
+  $('rs').value = '';
+};
+grid();
+cart();
+</script>
+</body>
+</html>
